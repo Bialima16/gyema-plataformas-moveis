@@ -173,6 +173,45 @@ data class ResumoExecucaoAluno(
 )
 
 @Serializable
+data class InicioExecucaoAluno(val inicio: String)
+
+@Serializable
+data class SerieHistoricoAluno(
+    @SerialName("execucao_id") val execucaoId: Long,
+    @SerialName("numero_serie") val numeroSerie: Int,
+    val repeticoes: Int,
+    @SerialName("carga_kg") val cargaKg: Double? = null,
+    @SerialName("execucoes_treino") val execucao: InicioExecucaoAluno
+)
+
+@Serializable
+data class EquipamentoDoExercicio(
+    val id: Int,
+    val nome: String,
+    val codigo: String,
+    val status: String,
+    @SerialName("setor_nome") val setorNome: String,
+    @SerialName("instrucoes_uso") val instrucoesUso: String? = null,
+    @SerialName("video_url") val videoUrl: String? = null
+)
+
+/** Tudo o que a tela "Detalhes do exercício" e a "Equipamento ocupado" mostram. */
+data class DetalheExercicioAluno(
+    val exercicio: Exercicio,
+    val equipamentos: List<EquipamentoDoExercicio>,
+    val alternativos: List<Exercicio>,
+    val sugestoes: List<Exercicio>,
+    val historico: List<SerieHistoricoAluno>
+)
+
+@Serializable
+private data class VinculoAluno(
+    @SerialName("equipamento_id") val equipamentoId: Int,
+    @SerialName("exercicio_id") val exercicioId: Int,
+    val tipo: String
+)
+
+@Serializable
 private data class AlunoNovaUtilizacao(
     @SerialName("equipamento_id") val equipamentoId: Int,
     @SerialName("usuario_id") val usuarioId: String
@@ -396,6 +435,72 @@ object RepositorioAluno {
                     "series_executadas(numero_serie, repeticoes, carga_kg, exercicios(nome))"
             )
         ) { filter { eq("id", execucaoId) } }.decodeSingle()
+    }
+
+    /** Séries que eu já fiz desse exercício, da mais recente para a mais antiga. */
+    suspend fun historicoExercicio(exercicioId: Int, limite: Long = 30): List<SerieHistoricoAluno> =
+        db.from("series_executadas").select(
+            Columns.raw("execucao_id, numero_serie, repeticoes, carga_kg, execucoes_treino!inner(inicio, usuario_id)")
+        ) {
+            filter {
+                eq("exercicio_id", exercicioId)
+                eq("execucoes_treino.usuario_id", usuarioLogadoId())
+            }
+            order("registrado_em", Order.DESCENDING)
+            limit(limite)
+        }.decodeList()
+
+    /** Última carga registrada nesse exercício em um treino anterior (RF14.3). */
+    suspend fun ultimaCarga(exercicioId: Int, execucaoAtual: Long?): SerieHistoricoAluno? =
+        historicoExercicio(exercicioId, 10).firstOrNull { it.execucaoId != execucaoAtual && it.cargaKg != null }
+
+    /**
+     * Dados do exercício: equipamentos onde ele é feito (com o estado atual),
+     * exercícios alternativos cadastrados pelo instrutor nesses equipamentos,
+     * sugestões do mesmo grupo muscular (não prescritas) e o meu histórico.
+     */
+    suspend fun detalheExercicio(exercicioId: Int, comHistorico: Boolean = true): DetalheExercicioAluno {
+        usuarioLogadoId()
+        encerrarUsosVencidos()
+        val exercicio = db.from("exercicios").select(Columns.list("id", "nome", "grupo_muscular")) {
+            filter { eq("id", exercicioId) }
+        }.decodeSingle<Exercicio>()
+
+        val vinculos = db.from("equipamento_exercicios").select(Columns.list("equipamento_id", "exercicio_id", "tipo")) {
+            filter { eq("exercicio_id", exercicioId) }
+        }.decodeList<VinculoAluno>()
+        val idsEquipamentos = vinculos.map { it.equipamentoId }.distinct()
+
+        val equipamentos = if (idsEquipamentos.isEmpty()) emptyList() else
+            db.from("equipamentos_detalhados").select(
+                Columns.list("id", "nome", "codigo", "status", "setor_nome", "instrucoes_uso", "video_url")
+            ) { filter { isIn("id", idsEquipamentos) } }.decodeList<EquipamentoDoExercicio>()
+
+        // Alternativos: exercícios marcados como "alternativo" nos mesmos equipamentos.
+        val idsAlternativos = if (idsEquipamentos.isEmpty()) emptyList() else
+            db.from("equipamento_exercicios").select(Columns.list("equipamento_id", "exercicio_id", "tipo")) {
+                filter {
+                    isIn("equipamento_id", idsEquipamentos)
+                    eq("tipo", "alternativo")
+                    neq("exercicio_id", exercicioId)
+                }
+            }.decodeList<VinculoAluno>().map { it.exercicioId }.distinct()
+        val alternativos = if (idsAlternativos.isEmpty()) emptyList() else
+            db.from("exercicios").select(Columns.list("id", "nome", "grupo_muscular")) {
+                filter { isIn("id", idsAlternativos) }
+            }.decodeList<Exercicio>()
+
+        // Sugestões informativas: mesmo grupo muscular, sem ser prescrição (RF17.5).
+        val sugestoes = db.from("exercicios").select(Columns.list("id", "nome", "grupo_muscular")) {
+            filter {
+                eq("grupo_muscular", exercicio.grupoMuscular)
+                neq("id", exercicioId)
+            }
+            order("nome", Order.ASCENDING)
+        }.decodeList<Exercicio>().filter { s -> alternativos.none { it.id == s.id } }
+
+        val historico = if (comHistorico) historicoExercicio(exercicioId) else emptyList()
+        return DetalheExercicioAluno(exercicio, equipamentos, alternativos, sugestoes, historico)
     }
 
     private suspend fun encerrarUsosVencidos() {

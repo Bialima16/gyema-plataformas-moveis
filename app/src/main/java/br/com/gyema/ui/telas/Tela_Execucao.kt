@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import br.com.gyema.data.ExecucaoIniciada
 import br.com.gyema.data.FichaDetalheAluno
 import br.com.gyema.data.RepositorioAluno
+import br.com.gyema.data.SerieHistoricoAluno
 import br.com.gyema.data.mensagemDeErro
 import br.com.gyema.data.tentar
 import br.com.gyema.ui.components.BotaoContorno
@@ -42,6 +44,7 @@ import br.com.gyema.ui.components.EstadoCarregando
 import br.com.gyema.ui.components.EstadoErro
 import br.com.gyema.ui.components.EstadoVazio
 import br.com.gyema.ui.components.formatarCronometro
+import br.com.gyema.ui.components.formatarData
 import br.com.gyema.ui.components.numeroBr
 import br.com.gyema.ui.components.contagem
 import br.com.gyema.ui.tema.*
@@ -52,24 +55,37 @@ import kotlinx.coroutines.launch
 fun TelaExecucao(
     fichaId: Long,
     onVoltar: () -> Unit = {},
-    onConcluido: (execucaoId: Long) -> Unit = {}
+    onConcluido: (execucaoId: Long) -> Unit = {},
+    onDetalhesExercicio: (exercicioId: Int, observacoes: String?, tecnica: String?) -> Unit = { _, _, _ -> },
+    onEquipamentoOcupado: (exercicioId: Int, podeReorganizar: Boolean) -> Unit = { _, _ -> },
+    reorganizarPedido: Boolean = false,
+    onReorganizacaoTratada: () -> Unit = {}
 ) {
     var ficha by remember { mutableStateOf<FichaDetalheAluno?>(null) }
     var erro by remember { mutableStateOf<String?>(null) }
     var tentativa by remember { mutableIntStateOf(0) }
 
-    var execucao by remember { mutableStateOf<ExecucaoIniciada?>(null) }
-    var indice by remember { mutableIntStateOf(0) }
-    var serie by remember { mutableIntStateOf(1) }
-    var carga by remember { mutableDoubleStateOf(0.0) }
-    var repeticoes by remember { mutableIntStateOf(0) }
-    var seriesFeitas by remember { mutableIntStateOf(0) }
-    var completo by remember { mutableStateOf(false) }
+    // rememberSaveable: o progresso não se perde ao abrir "Detalhes do exercício" e voltar
+    var execucaoId by rememberSaveable { mutableLongStateOf(-1L) }
+    var execucaoInicio by rememberSaveable { mutableStateOf("") }
+    val execucao = if (execucaoId > 0) ExecucaoIniciada(execucaoId, execucaoInicio) else null
+    var indice by rememberSaveable { mutableIntStateOf(0) }
+    var serie by rememberSaveable { mutableIntStateOf(1) }
+    var carga by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var repeticoes by rememberSaveable { mutableIntStateOf(0) }
+    var seriesFeitas by rememberSaveable { mutableIntStateOf(0) }
+    var completo by rememberSaveable { mutableStateOf(false) }
+    var itemCarregado by rememberSaveable { mutableLongStateOf(-1L) }
+    // ordem de execução (ids dos itens); vazia = ordem da ficha
+    var ordem by rememberSaveable { mutableStateOf(ArrayList<Long>()) }
+    // itens cujo equipamento já foi verificado (para não abrir o aviso duas vezes)
+    var verificados by rememberSaveable { mutableStateOf(ArrayList<Long>()) }
 
-    var descansoTotal by remember { mutableIntStateOf(0) }
-    var descansoRestante by remember { mutableIntStateOf(0) }
-    var pausado by remember { mutableStateOf(false) }
+    var descansoTotal by rememberSaveable { mutableIntStateOf(0) }
+    var descansoRestante by rememberSaveable { mutableIntStateOf(0) }
+    var pausado by rememberSaveable { mutableStateOf(false) }
 
+    var ultimaCarga by remember { mutableStateOf<SerieHistoricoAluno?>(null) }
     var salvando by remember { mutableStateOf(false) }
     var aviso by remember { mutableStateOf<String?>(null) }
     var confirmarSaida by remember { mutableStateOf(false) }
@@ -82,13 +98,38 @@ fun TelaExecucao(
             .onFailure { erro = mensagemDeErro(it) }
     }
 
-    val itens = ficha?.itens.orEmpty()
+    val itensFicha = ficha?.itens.orEmpty()
+    val itens = if (ordem.isEmpty()) itensFicha
+        else ordem.mapNotNull { id -> itensFicha.firstOrNull { it.id == id } }
     val item = itens.getOrNull(indice)
+    val podeReorganizar = indice < itens.lastIndex && serie == 1
+
+    // "Sim, reorganizar": o exercício atual vai para o fim da ordem (a ficha não muda)
+    LaunchedEffect(reorganizarPedido, itens.size) {
+        if (reorganizarPedido && itens.isNotEmpty()) {
+            val atual = itens.getOrNull(indice)
+            if (atual != null && indice < itens.lastIndex) {
+                ordem = ArrayList(itens.map { it.id }.filter { it != atual.id } + atual.id)
+            }
+            onReorganizacaoTratada()
+        }
+    }
 
     LaunchedEffect(item?.id) {
-        if (item != null) {
-            carga = item.cargaKg ?: 0.0
-            repeticoes = item.repeticoes
+        val atual = item ?: return@LaunchedEffect
+        if (atual.id != itemCarregado) {
+            itemCarregado = atual.id
+            carga = atual.cargaKg ?: 0.0
+            repeticoes = atual.repeticoes
+        }
+        ultimaCarga = null
+        tentar { RepositorioAluno.ultimaCarga(atual.exercicios.id, execucao?.id) }
+            .onSuccess { ultimaCarga = it }
+        // RF17: se o equipamento do exercício estiver ocupado/em manutenção, avisa uma vez
+        if (serie == 1 && atual.id !in verificados) {
+            verificados = ArrayList(verificados + atual.id)
+            tentar { RepositorioAluno.detalheExercicio(atual.exercicios.id, comHistorico = false) }
+                .onSuccess { if (exercicioBloqueado(it)) onEquipamentoOcupado(atual.exercicios.id, podeReorganizar) }
         }
     }
 
@@ -118,7 +159,10 @@ fun TelaExecucao(
         aviso = null
         escopo.launch {
             tentar {
-                val exec = execucao ?: RepositorioAluno.iniciarExecucao(fichaId).also { execucao = it }
+                val exec = execucao ?: RepositorioAluno.iniciarExecucao(fichaId).also {
+                    execucaoId = it.id
+                    execucaoInicio = it.inicio
+                }
                 RepositorioAluno.registrarSerie(
                     exec.id, atual.exercicios.id, serie, repeticoes,
                     carga.takeIf { it > 0 }
@@ -203,6 +247,15 @@ fun TelaExecucao(
                         fontSize = 11.sp, color = TextoSecundario
                     )
                     item.tecnica?.takeIf { it.isNotBlank() }?.let { Text("Técnica: $it", fontSize = 11.sp, color = Laranja) }
+                    ultimaCarga?.let { u ->
+                        Text(
+                            "Última vez: ${numeroBr(u.cargaKg ?: 0.0)} kg × ${u.repeticoes} (${formatarData(u.execucao.inicio)})",
+                            fontSize = 11.sp, color = Verde
+                        )
+                    }
+                    Text("Ver detalhes do exercício", fontSize = 12.sp, color = Laranja, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp)
+                            .clickable { onDetalhesExercicio(item.exercicios.id, item.observacoes, item.tecnica) })
                 }
 
                 // Troque por Image(painterResource(R.drawable.supino_reto), ...) quando tiver o arquivo

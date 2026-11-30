@@ -60,7 +60,8 @@ fun TelaCadastroPasso3(
     contatoInicial: String = "",
     carregando: Boolean = false,
     erroGeral: String? = null,
-    onLimparErro: () -> Unit = {}
+    onLimparErro: () -> Unit = {},
+    onDocumento: (String) -> Unit = {}
 ) {
     var numeroContato by remember(contatoInicial) { mutableStateOf(contatoInicial) }
     val respostas = remember { mutableStateMapOf<Int, Boolean>() }
@@ -377,11 +378,14 @@ fun TelaCadastroPasso3(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Termos de uso", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja)
+                Text("Termos de uso", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja,
+                    modifier = Modifier.clickable { onDocumento("termos") })
                 Text("•", fontSize = 11.sp, color = TextoSecundario)
-                Text("Privacidade", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja)
+                Text("Privacidade", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja,
+                    modifier = Modifier.clickable { onDocumento("privacidade") })
                 Text("•", fontSize = 11.sp, color = TextoSecundario)
-                Text("Suporte TI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja)
+                Text("Suporte TI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Laranja,
+                    modifier = Modifier.clickable { onDocumento("suporte") })
             }
 
             // espacamento inferior

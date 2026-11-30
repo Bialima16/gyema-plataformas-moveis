@@ -112,7 +112,7 @@ fun GyemaApp() {
             }
             is SessionStatus.NotAuthenticated -> {
                 val rotaAtual = nav.currentDestination?.route
-                if (rotaAtual != null && rotaAtual != Tela.BoasVindas.rota && rotaAtual != Tela.Login.rota && rotaAtual != Tela.Recuperacao.rota && !rotaAtual.startsWith("cadastro")) {
+                if (rotaAtual != null && rotaAtual != Tela.BoasVindas.rota && rotaAtual != Tela.Login.rota && rotaAtual != Tela.Recuperacao.rota && !rotaAtual.startsWith("cadastro") && !rotaAtual.startsWith("documento")) {
                     nav.navigate(Tela.BoasVindas.rota) {
                         popUpTo(nav.graph.id) { inclusive = true }
                         launchSingleTop = true
@@ -161,7 +161,8 @@ fun GyemaApp() {
             modifier = Modifier.fillMaxSize().padding(padding)) {
             composable(Tela.BoasVindas.rota) {
                 TelaBoasVindas(onEntrar = { nav.navigate(Tela.Login.rota) },
-                    onCadastrar = { nav.navigate(Tela.CadastroPasso1.rota) })
+                    onCadastrar = { nav.navigate(Tela.CadastroPasso1.rota) },
+                    onDocumento = { nav.navigate(Tela.Termos.criar(it)) })
             }
 
             // fluxo de login e redirecionamento
@@ -219,7 +220,8 @@ fun GyemaApp() {
                     dataNascimentoInicial = estadoCadastro.dataNascimento,
                     generoInicial = estadoCadastro.genero,
                     pesoInicial = estadoCadastro.peso,
-                    alturaInicial = estadoCadastro.altura
+                    alturaInicial = estadoCadastro.altura,
+                    onDocumento = { nav.navigate(Tela.Termos.criar(it)) }
                 )
             }
             composable(Tela.CadastroPasso3.rota) {
@@ -274,7 +276,7 @@ fun GyemaApp() {
                                         "already registered" in texto || "already been registered" in texto ->
                                             "Este e-mail já tem uma conta. Entre pelo login ou use outro e-mail."
                                         "Password should be" in texto || "weak_password" in texto ->
-                                            "A senha é fraca. Use pelo menos 6 caracteres."
+                                            "A senha é fraca. Use 8 caracteres com letras, números e um caractere especial."
                                         "valid email" in texto || "email_address_invalid" in texto ->
                                             "E-mail inválido. Confira o endereço digitado."
                                         else -> mensagemDeErro(throwable)
@@ -290,7 +292,8 @@ fun GyemaApp() {
                     contatoInicial = estadoCadastro.contatoEmergencia,
                     carregando = carregando,
                     erroGeral = erroGeral,
-                    onLimparErro = { erroGeral = null }
+                    onLimparErro = { erroGeral = null },
+                    onDocumento = { nav.navigate(Tela.Termos.criar(it)) }
                 )
             }
             composable(Tela.Inicio.rota) {
@@ -324,9 +327,14 @@ fun GyemaApp() {
                 Tela.Execucao.rota,
                 arguments = listOf(navArgument("fichaId") { type = NavType.LongType })
             ) { entrada ->
+                val reorganizar by entrada.savedStateHandle.getStateFlow("reorganizar", false).collectAsState()
                 TelaExecucao(
                     fichaId = entrada.arguments?.getLong("fichaId") ?: 0L,
                     onVoltar = { nav.popBackStack() },
+                    onDetalhesExercicio = { id, obs, tec -> nav.navigate(Tela.DetalhesExercicio.criar(id, obs, tec)) },
+                    onEquipamentoOcupado = { id, pode -> nav.navigate(Tela.EquipamentoOcupado.criar(id, pode)) },
+                    reorganizarPedido = reorganizar,
+                    onReorganizacaoTratada = { entrada.savedStateHandle["reorganizar"] = false },
                     onConcluido = { execucaoId ->
                         nav.navigate(Tela.ResumoTreino.criar(execucaoId)) {
                             popUpTo(Tela.Execucao.rota) { inclusive = true }
@@ -391,14 +399,17 @@ fun GyemaApp() {
                             if (Supabase.configurado) {
                                 runCatching { Supabase.cliente.auth.signOut() }
                             }
+                            // RF10.7: depois de sair vai para o login (Boas-vindas fica atrás, para o "voltar")
                             nav.navigate(Tela.BoasVindas.rota) {
                                 popUpTo(nav.graph.id) { inclusive = true }
                                 launchSingleTop = true
                             }
+                            nav.navigate(Tela.Login.rota)
                         }
                     },
                     onSuporte = { nav.navigate(Tela.AcessibilidadeSuporte.rota) },
-                    onNotificacoes = { nav.navigate(Tela.Comunidade.rota) }
+                    onNotificacoes = { nav.navigate(Tela.Comunidade.rota) },
+                    onPrivacidade = { nav.navigate(Tela.Termos.criar("privacidade")) }
                 )
             }
             composable(Tela.Evolucao.rota) {
@@ -441,11 +452,46 @@ fun GyemaApp() {
             composable(Tela.ProblemaReportado.rota) {
                 TelaProblemaReportado(onVoltar = { nav.popBackStack() })
             }
-            composable(Tela.DetalhesExercicio.rota) {
-                TelaDetalhesExercicio(onVoltar = { nav.popBackStack() })
+            composable(
+                Tela.DetalhesExercicio.rota,
+                arguments = listOf(
+                    navArgument("exercicioId") { type = NavType.IntType },
+                    navArgument("observacoes") { type = NavType.StringType; nullable = true },
+                    navArgument("tecnica") { type = NavType.StringType; nullable = true }
+                )
+            ) { entrada ->
+                TelaDetalhesExercicio(
+                    exercicioId = entrada.arguments?.getInt("exercicioId") ?: 0,
+                    observacoes = entrada.arguments?.getString("observacoes"),
+                    tecnica = entrada.arguments?.getString("tecnica"),
+                    onVoltar = { nav.popBackStack() }
+                )
             }
-            composable(Tela.EquipamentoOcupado.rota) {
-                TelaEquipamentoOcupado(onVoltar = { nav.popBackStack() })
+            composable(
+                Tela.EquipamentoOcupado.rota,
+                arguments = listOf(
+                    navArgument("exercicioId") { type = NavType.IntType },
+                    navArgument("podeReorganizar") { type = NavType.BoolType; defaultValue = false }
+                )
+            ) { entrada ->
+                TelaEquipamentoOcupado(
+                    exercicioId = entrada.arguments?.getInt("exercicioId") ?: 0,
+                    podeReorganizar = entrada.arguments?.getBoolean("podeReorganizar") ?: false,
+                    onReorganizar = {
+                        nav.previousBackStackEntry?.savedStateHandle?.set("reorganizar", true)
+                        nav.popBackStack()
+                    },
+                    onManterOrdem = { nav.popBackStack() }
+                )
+            }
+            composable(
+                Tela.Termos.rota,
+                arguments = listOf(navArgument("tipo") { type = NavType.StringType })
+            ) { entrada ->
+                TelaDocumento(
+                    tipo = entrada.arguments?.getString("tipo").orEmpty(),
+                    onVoltar = { nav.popBackStack() }
+                )
             }
             composable(
                 Tela.ResumoTreino.rota,

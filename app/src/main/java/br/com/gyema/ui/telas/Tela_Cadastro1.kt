@@ -52,11 +52,17 @@ fun TelaCadastroPasso1(
     var senhaVisivel by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
 
+    // Critérios da senha (RF04/RF06.5). Só valem para contas novas:
+    // o login não confere essa regra, então contas antigas continuam entrando.
+    val criterios = criteriosSenha(senha)
+    val emailValido = android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+    val podeAvancar = nome.isNotBlank() && emailValido && criterios.all { it.second }
+
     fun validarEAvancar() {
         erro = when {
             nome.isBlank() -> "Informe seu nome completo."
-            email.isBlank() || !email.contains("@") -> "Informe um e-mail válido."
-            senha.length < 6 -> "A senha deve conter no mínimo 6 caracteres."
+            !emailValido -> "Informe um e-mail válido."
+            !criterios.all { it.second } -> "A senha não atende a todos os critérios."
             else -> null
         }
         if (erro == null) {
@@ -283,12 +289,14 @@ fun TelaCadastroPasso1(
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
-                Text(
-                    text = "Pelo menos 8 caracteres, letras e números e um caractere especial (ex: @, #, )",
-                    fontSize = 11.sp,
-                    color = Laranja.copy(alpha = 0.85f),
-                    lineHeight = 15.sp
-                )
+                criterios.forEach { (texto, ok) ->
+                    Text(
+                        text = (if (ok) "✓ " else "• ") + texto,
+                        fontSize = 11.sp,
+                        color = if (ok) Verde else Laranja.copy(alpha = 0.85f),
+                        lineHeight = 15.sp
+                    )
+                }
             }
         }
 
@@ -310,8 +318,8 @@ fun TelaCadastroPasso1(
                 .fillMaxWidth()
                 .height(50.dp)
                 .clip(shapeBotao)
-                .background(Laranja)
-                .clickable(onClick = ::validarEAvancar),
+                .background(if (podeAvancar) Laranja else SuperficieEscura)
+                .clickable(enabled = podeAvancar, onClick = ::validarEAvancar),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -355,6 +363,14 @@ fun TelaCadastroPasso1(
         }
     }
 }
+
+/** Lista (critério, atendido?) da senha de uma conta nova. */
+fun criteriosSenha(senha: String): List<Pair<String, Boolean>> = listOf(
+    "Pelo menos 8 caracteres" to (senha.length >= 8),
+    "Letras" to senha.any { it.isLetter() },
+    "Números" to senha.any { it.isDigit() },
+    "Um caractere especial (ex: @, #, !)" to senha.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+)
 
 @Composable
 private fun CampoInputPasso1(

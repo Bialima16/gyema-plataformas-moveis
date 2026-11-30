@@ -1,6 +1,7 @@
 package br.com.gyema.ui.telas
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -77,6 +78,17 @@ fun TelaCadastrarEquipamento(
     var erroSalvar by remember { mutableStateOf<String?>(null) }
     var salvando by remember { mutableStateOf(false) }
 
+    // RF35.6: compara o formulário atual com o que foi carregado para saber se há alterações
+    fun retratoFormulario() = listOf(
+        nomeEquipamento, identificacao, setorId, grupoMuscular, capacidadeSimultanea, tempoMaximo,
+        emManutencao, principais.map { it.id }, alternativos.map { it.id }, instrucoesUso, videoLink
+    ).toString()
+    var retratoInicial by remember { mutableStateOf<String?>(null) }
+    var confirmarDescarte by remember { mutableStateOf(false) }
+    val temAlteracoes = retratoInicial != null && retratoInicial != retratoFormulario()
+    fun voltar() { if (temAlteracoes && !salvando) confirmarDescarte = true else onBackClick() }
+    BackHandler { voltar() }
+
     LaunchedEffect(tentativa) {
         erroCarregar = null
         tentar {
@@ -102,6 +114,7 @@ fun TelaCadastrarEquipamento(
                 }
             }
             dados = d
+            retratoInicial = retratoFormulario()
         }.onFailure { erroCarregar = mensagemDeErro(it) }
     }
 
@@ -157,7 +170,7 @@ fun TelaCadastrarEquipamento(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = { voltar() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Voltar",
@@ -352,6 +365,22 @@ fun TelaCadastrarEquipamento(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    if (confirmarDescarte) {
+        AlertDialog(
+            onDismissRequest = { confirmarDescarte = false },
+            title = { Text("Descartar alterações?", fontWeight = FontWeight.Bold) },
+            text = { Text("As alterações feitas neste equipamento ainda não foram salvas.") },
+            confirmButton = {
+                TextButton(onClick = { confirmarDescarte = false; onBackClick() }) {
+                    Text("Descartar", color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarDescarte = false }) { Text("Continuar editando") }
+            }
+        )
     }
 }
 

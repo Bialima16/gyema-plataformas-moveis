@@ -8,8 +8,21 @@ sealed class Tela(val rota: String, val titulo: String, val icone: ImageVector) 
     object BoasVindas : Tela("boas_vindas", "Boas-vindas", Icons.Outlined.Home)
     object Login : Tela("login", "Login", Icons.Outlined.Login)
     object Recuperacao : Tela("recuperacao", "Recuperação", Icons.Outlined.Lock)
-    object DetalhesExercicio : Tela("detalhes_exercicio", "Exercício", Icons.Outlined.FitnessCenter)
-    object EquipamentoOcupado : Tela("equipamento_ocupado", "Equipamento ocupado", Icons.Outlined.Warning)
+    object DetalhesExercicio : Tela("detalhes_exercicio/{exercicioId}?observacoes={observacoes}&tecnica={tecnica}", "Exercício", Icons.Outlined.FitnessCenter) {
+        fun criar(exercicioId: Int, observacoes: String? = null, tecnica: String? = null): String {
+            val params = listOfNotNull(
+                observacoes?.takeIf { it.isNotBlank() }?.let { "observacoes=" + android.net.Uri.encode(it) },
+                tecnica?.takeIf { it.isNotBlank() }?.let { "tecnica=" + android.net.Uri.encode(it) }
+            )
+            return "detalhes_exercicio/$exercicioId" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        }
+    }
+    object EquipamentoOcupado : Tela("equipamento_ocupado/{exercicioId}?podeReorganizar={podeReorganizar}", "Equipamento ocupado", Icons.Outlined.Warning) {
+        fun criar(exercicioId: Int, podeReorganizar: Boolean) = "equipamento_ocupado/$exercicioId?podeReorganizar=$podeReorganizar"
+    }
+    object Termos : Tela("documento/{tipo}", "Documento", Icons.Outlined.Description) {
+        fun criar(tipo: String) = "documento/$tipo"
+    }
     object ResumoTreino : Tela("resumo_treino/{execucaoId}", "Resumo", Icons.Outlined.CheckCircle) {
         fun criar(execucaoId: Long) = "resumo_treino/$execucaoId"
     }

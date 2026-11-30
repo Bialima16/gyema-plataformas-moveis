@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { background:#131A3F; color:#fff; font-family:sans-serif; font-size:16px; line-height:1.45; margin:0; padding:14px; }
+  h2 { color:#FF4D00; font-size:17px; margin:18px 0 6px; }
+  p { margin:0 0 10px; color:#E6E8F5; }
+  .dica { color:#9AA3C7; font-size:13px; }
+</style>
+</head>
+<body>
+<p class="dica">Toque no botão azul do VLibras e depois toque em um texto para ver a tradução em Libras.</p>
+<h2>Boas-vindas ao Gyema</h2>
+<p>O Gyema é o aplicativo da academia da UNIFOR. Com ele você acompanha seus treinos e vê a lotação da academia.</p>
+<h2>Meus treinos</h2>
+<p>Em Treinos você vê as fichas que o instrutor preparou. Toque em uma ficha e depois em Iniciar treino.</p>
+<p>Durante o treino, registre a carga e as repetições de cada série. O cronômetro mostra o tempo de descanso.</p>
+<h2>Academia agora</h2>
+<p>Em Academia você vê se o ambiente está livre, moderado ou cheio, e quais equipamentos estão disponíveis.</p>
+<p>Para usar um equipamento, toque em Iniciar uso. Quando terminar, toque em Finalizar utilização.</p>
+<h2>Problemas</h2>
+<p>Se um equipamento estiver com defeito, toque em Reportar problema. O instrutor vai avaliar o seu relato.</p>
+<h2>Comunidade</h2>
+<p>Na Comunidade você pode publicar, comentar e participar de grupos com outros alunos.</p>
+<h2>Ajuda</h2>
+<p>Se precisar de ajuda, procure um instrutor na recepção da academia.</p>
+
+<div vw class="enabled">
+  <div vw-access-button class="active"></div>
+  <div vw-plugin-wrapper><div class="vw-plugin-top-wrapper"></div></div>
+</div>
+<script src="https://vlibras.gov.br/app/vlibras-plugin.js"></script>
+<script>
+  try {
+    new window.VLibras.Widget('https://vlibras.gov.br/app');
+    GyemaLibras.carregado(true);
+    // No WebView do Android a unidade "dvh" vale 0, e o VLibras usa ela para limitar
+    // a altura do intérprete (ficava invisível). Este estilo tira esse limite.
+    var tentativas = 0;
+    var corrigir = setInterval(function () {
+      var raiz = document.getElementById('vlibras-app-root');
+      if (raiz && raiz.shadowRoot) {
+        var estilo = document.createElement('style');
+        estilo.textContent = 'iframe{max-height:none!important}';
+        raiz.shadowRoot.appendChild(estilo);
+        clearInterval(corrigir);
+      } else if (++tentativas > 60) {
+        clearInterval(corrigir);
+      }
+    }, 500);
+  } catch (e) {
+    GyemaLibras.carregado(false);
+  }
+</script>
+</body>
+</html>

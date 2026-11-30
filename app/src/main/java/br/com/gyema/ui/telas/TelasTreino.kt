@@ -1,166 +1,266 @@
 package br.com.gyema.ui.telas
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import br.com.gyema.R
-import br.com.gyema.ui.components.AvisoPendente
-
-private val Azul = Color(0xFF0B0F2E)
-private val Cartao = Color(0xFF161B3E)
-private val Laranja = Color(0xFFF34B00)
-private val Suave = Color(0xFFADB0C9)
-private val Verde = Color(0xFF00D9A0)
-
-@Composable
-private fun FundoTreino(conteudo: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Azul).verticalScroll(rememberScrollState())
-        .padding(24.dp), content = conteudo)
-}
-
-@Composable
-private fun PainelTreino(modifier: Modifier = Modifier, conteudo: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(Cartao, RoundedCornerShape(12.dp))
-        .padding(14.dp), content = conteudo)
-}
+import br.com.gyema.data.DetalheExercicioAluno
+import br.com.gyema.data.EquipamentoDoExercicio
+import br.com.gyema.data.Exercicio
+import br.com.gyema.data.RepositorioAluno
+import br.com.gyema.data.mensagemDeErro
+import br.com.gyema.data.tentar
+import br.com.gyema.ui.components.AbasSegmentadas
+import br.com.gyema.ui.components.BotaoContorno
+import br.com.gyema.ui.components.BotaoPrincipal
+import br.com.gyema.ui.components.BotaoVoltarQuadrado
+import br.com.gyema.ui.components.CardGyema
+import br.com.gyema.ui.components.EstadoCarregando
+import br.com.gyema.ui.components.EstadoErro
+import br.com.gyema.ui.components.StatusAmbiente
+import br.com.gyema.ui.components.formatarData
+import br.com.gyema.ui.components.numeroBr
+import br.com.gyema.ui.components.statusAmbiente
+import br.com.gyema.ui.tema.*
 
 @Composable
-private fun BotaoTreino(texto: String, aoClicar: () -> Unit, secundario: Boolean = false) {
-    Button(onClick = aoClicar, modifier = Modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(9.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = if (secundario) Cartao else Laranja,
-            contentColor = Color.White)) {
-        Text(texto, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun CabecalhoTreino(titulo: String, voltar: () -> Unit) {
+private fun CabecalhoTreino(titulo: String, onVoltar: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
-            .background(Cartao).clickable(onClick = voltar), contentAlignment = Alignment.Center) {
-            Text("‹", color = Color.White, fontSize = 28.sp)
-        }
+        BotaoVoltarQuadrado(onVoltar)
         Spacer(Modifier.width(12.dp))
-        Text(titulo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(titulo, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
+private fun textoStatus(status: String) = when (statusAmbiente(status)) {
+    StatusAmbiente.Disponivel -> "Disponível"
+    StatusAmbiente.Ocupado -> "Ocupado"
+    StatusAmbiente.Manutencao -> "Em manutenção"
+}
+
+private fun corStatus(status: String) = when (statusAmbiente(status)) {
+    StatusAmbiente.Disponivel -> Verde
+    StatusAmbiente.Ocupado -> Laranja
+    StatusAmbiente.Manutencao -> TextoSecundario
+}
+
+/** Carrega os dados do exercício com estados de carregando/erro. */
 @Composable
-fun TelaDetalhesExercicio(onVoltar: () -> Unit) {
+private fun rememberDetalheExercicio(exercicioId: Int, comHistorico: Boolean): Triple<DetalheExercicioAluno?, String?, () -> Unit> {
+    var detalhe by remember { mutableStateOf<DetalheExercicioAluno?>(null) }
+    var erro by remember { mutableStateOf<String?>(null) }
+    var tentativa by remember { mutableIntStateOf(0) }
+    LaunchedEffect(exercicioId, tentativa) {
+        erro = null
+        tentar { RepositorioAluno.detalheExercicio(exercicioId, comHistorico) }
+            .onSuccess { detalhe = it }
+            .onFailure { erro = mensagemDeErro(it) }
+    }
+    return Triple(detalhe, erro) { tentativa++ }
+}
+
+@Composable
+fun TelaDetalhesExercicio(
+    exercicioId: Int,
+    observacoes: String? = null,
+    tecnica: String? = null,
+    onVoltar: () -> Unit
+) {
+    val (detalhe, erro, recarregar) = rememberDetalheExercicio(exercicioId, comHistorico = true)
     var aba by rememberSaveable { mutableIntStateOf(0) }
-    var aviso by remember { mutableStateOf(false) }
-    val abas = listOf(R.string.workout_video, R.string.workout_muscles,
-        R.string.workout_description, R.string.workout_history)
-    FundoTreino {
-        CabecalhoTreino(stringResource(R.string.workout_supino_title), onVoltar)
-        Spacer(Modifier.height(30.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            abas.forEachIndexed { indice, titulo ->
-                Box(Modifier.weight(1f).height(38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (aba == indice) Laranja else Cartao)
-                    .clickable { aba = indice }, contentAlignment = Alignment.Center) {
-                    Text(stringResource(titulo), color = if (aba == indice) Color.White else Suave,
-                        fontSize = 11.sp, maxLines = 1)
+    val abrirLink = LocalUriHandler.current
+
+    Column(
+        Modifier.fillMaxSize().background(Fundo).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CabecalhoTreino(detalhe?.exercicio?.nome ?: "Exercício", onVoltar)
+        when {
+            erro != null -> EstadoErro(erro, onTentarNovamente = recarregar)
+            detalhe == null -> EstadoCarregando()
+            else -> {
+                AbasSegmentadas(listOf("Vídeo", "Músculos", "Descrição", "Histórico"), aba) { aba = it }
+                tecnica?.takeIf { it.isNotBlank() }?.let {
+                    CardGyema(Modifier.fillMaxWidth(), fundo = LaranjaEscuro) {
+                        Text("Técnica especial: $it", Modifier.padding(12.dp), fontSize = 12.sp, color = Laranja,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+                when (aba) {
+                    0 -> {
+                        val comVideo = detalhe.equipamentos.filter { !it.videoUrl.isNullOrBlank() }
+                        if (comVideo.isEmpty()) {
+                            TextoVazio("Ainda não há vídeo demonstrativo cadastrado para este exercício.")
+                        } else comVideo.forEach { eq ->
+                            CardGyema(Modifier.fillMaxWidth(), onClick = { runCatching { abrirLink.openUri(eq.videoUrl!!) } }) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.PlayCircle, null, tint = Laranja, modifier = Modifier.size(36.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text("Assistir vídeo", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(eq.nome, fontSize = 12.sp, color = TextoSecundario)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    1 -> CardGyema(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Grupo muscular principal", fontSize = 12.sp, color = TextoSecundario)
+                            Text(detalhe.exercicio.grupoMuscular, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            if (detalhe.equipamentos.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Equipamentos", fontSize = 12.sp, color = TextoSecundario)
+                                detalhe.equipamentos.forEach { eq ->
+                                    Text("${eq.nome} • ${eq.setorNome} — ${textoStatus(eq.status)}",
+                                        fontSize = 13.sp, color = corStatus(eq.status))
+                                }
+                            }
+                        }
+                    }
+                    2 -> {
+                        val textos = buildList {
+                            observacoes?.takeIf { it.isNotBlank() }?.let { add("Observações do instrutor" to it) }
+                            detalhe.equipamentos.forEach { eq ->
+                                eq.instrucoesUso?.takeIf { it.isNotBlank() }?.let { add("Como usar: ${eq.nome}" to it) }
+                            }
+                        }
+                        if (textos.isEmpty()) TextoVazio("Ainda não há orientações cadastradas para este exercício.")
+                        textos.forEach { (titulo, texto) ->
+                            CardGyema(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(titulo, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(texto, fontSize = 13.sp, color = TextoSecundario)
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        if (detalhe.historico.isEmpty()) TextoVazio("Você ainda não registrou séries deste exercício.")
+                        detalhe.historico.groupBy { it.execucaoId }.forEach { (_, series) ->
+                            CardGyema(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(formatarData(series.first().execucao.inicio), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    series.sortedBy { it.numeroSerie }.forEach { s ->
+                                        Text(
+                                            "Série ${s.numeroSerie}: ${s.repeticoes} repetições" +
+                                                (s.cargaKg?.let { " • ${numeroBr(it)} kg" } ?: ""),
+                                            fontSize = 12.sp, color = TextoSecundario
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        if (aba == 0) {
-            Box(Modifier.fillMaxWidth().height(180.dp)
-                .clip(RoundedCornerShape(10.dp)).background(Cartao)
-                .clickable { aviso = true }) {
-                // Espaço reservado para a mídia real do exercício.
-                Box(Modifier.align(Alignment.TopStart).padding(12.dp)
-                    .size(48.dp).background(Laranja, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Text("▶", color = Color.White, fontSize = 20.sp)
-                }
-                Text(stringResource(R.string.workout_media_pending),
-                    color = Suave, fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.Center), textAlign = TextAlign.Center)
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-        if (aba <= 1) {
-            PainelTreino {
-                Text(stringResource(R.string.workout_muscles_heading), color = Color.White,
-                    fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(9.dp))
-                Text(stringResource(R.string.workout_primary), color = Suave, fontSize = 13.sp)
-                Spacer(Modifier.height(5.dp))
-                Text(stringResource(R.string.workout_secondary), color = Suave, fontSize = 13.sp)
-            }
-        }
-        if (aba == 0) {
-            Spacer(Modifier.height(20.dp))
-            Text(stringResource(R.string.workout_tips_heading), color = Color.White,
-                fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
-            listOf(R.string.workout_tip_one, R.string.workout_tip_two,
-                R.string.workout_tip_three).forEach { id ->
-                Row(Modifier.padding(bottom = 11.dp), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.padding(top = 5.dp).size(12.dp).background(Verde, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(id), color = Suave, fontSize = 13.sp)
-                }
-            }
-        }
-        if (aba >= 2) {
-            Spacer(Modifier.height(20.dp))
-            Text(stringResource(if (aba == 2) R.string.workout_description_pending
-                else R.string.workout_history_pending), color = Suave, fontSize = 13.sp)
         }
     }
-    if (aviso) AvisoPendente(stringResource(R.string.workout_media_notice)) { aviso = false }
 }
 
 @Composable
-fun TelaEquipamentoOcupado(onVoltar: () -> Unit) {
-    var aviso by remember { mutableStateOf<Int?>(null) }
-    Box(Modifier.fillMaxSize().background(Azul)) {
-        Column(Modifier.fillMaxSize().padding(24.dp)) {
-            CabecalhoTreino("", onVoltar)
-        }
-        PainelTreino(Modifier.align(Alignment.Center).padding(horizontal = 24.dp)) {
-            Box(Modifier.align(Alignment.CenterHorizontally).size(60.dp)
-                .background(Color(0xFF302039), CircleShape), contentAlignment = Alignment.Center) {
-                Text("⚠", color = Laranja, fontSize = 32.sp)
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(stringResource(R.string.workout_occupied_title), color = Color.White,
-                fontWeight = FontWeight.Bold, fontSize = 20.sp,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.workout_occupied_message), color = Suave,
-                fontSize = 13.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(22.dp))
-            BotaoTreino(stringResource(R.string.workout_reorder),
-                { aviso = R.string.workout_reorder_pending })
-            Spacer(Modifier.height(10.dp))
-            BotaoTreino(stringResource(R.string.workout_keep_order), onVoltar, true)
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { aviso = R.string.workout_alternatives_pending },
-                modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.workout_alternatives),
-                    color = Laranja, fontSize = 12.sp)
+private fun TextoVazio(texto: String) {
+    Text(texto, fontSize = 13.sp, color = TextoSecundario, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+}
+
+/** Lista de equipamentos do exercício que não podem ser usados agora (ocupado ou em manutenção). */
+fun equipamentosIndisponiveis(detalhe: DetalheExercicioAluno): List<EquipamentoDoExercicio> =
+    detalhe.equipamentos.filter { statusAmbiente(it.status) != StatusAmbiente.Disponivel }
+
+/** O exercício está bloqueado quando tem equipamento cadastrado e nenhum deles está livre. */
+fun exercicioBloqueado(detalhe: DetalheExercicioAluno): Boolean =
+    detalhe.equipamentos.isNotEmpty() &&
+        detalhe.equipamentos.none { statusAmbiente(it.status) == StatusAmbiente.Disponivel }
+
+@Composable
+fun TelaEquipamentoOcupado(
+    exercicioId: Int,
+    podeReorganizar: Boolean,
+    onReorganizar: () -> Unit,
+    onManterOrdem: () -> Unit
+) {
+    val (detalhe, erro, recarregar) = rememberDetalheExercicio(exercicioId, comHistorico = false)
+    var verAlternativos by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().background(Fundo).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CabecalhoTreino("Equipamento indisponível", onManterOrdem)
+        when {
+            erro != null -> EstadoErro(erro, onTentarNovamente = recarregar)
+            detalhe == null -> EstadoCarregando()
+            else -> {
+                CardGyema(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(60.dp).background(LaranjaEscuro, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Warning, null, tint = Laranja, modifier = Modifier.size(32.dp))
+                        }
+                        Text(detalhe.exercicio.nome, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        equipamentosIndisponiveis(detalhe).forEach { eq ->
+                            Text("${eq.nome} (${eq.setorNome}) está ${textoStatus(eq.status).lowercase()}.",
+                                fontSize = 13.sp, color = TextoSecundario, textAlign = TextAlign.Center)
+                        }
+                        Text(
+                            if (podeReorganizar) "Quer deixar este exercício para o final e seguir com o próximo da ficha?"
+                            else "Este é o último exercício da ficha. Você pode aguardar ou ver os alternativos.",
+                            fontSize = 13.sp, textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                if (podeReorganizar) BotaoPrincipal("Sim, reorganizar", onReorganizar, Modifier.fillMaxWidth())
+                BotaoContorno("Manter a ordem", onManterOrdem, Modifier.fillMaxWidth())
+                TextButton(onClick = { verAlternativos = !verAlternativos }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (verAlternativos) "Ocultar exercícios alternativos" else "Ver exercícios alternativos",
+                        color = Laranja, fontSize = 13.sp)
+                }
+                if (verAlternativos) {
+                    if (detalhe.alternativos.isEmpty() && detalhe.sugestoes.isEmpty()) {
+                        TextoVazio("Não há exercícios alternativos cadastrados.")
+                    }
+                    if (detalhe.alternativos.isNotEmpty()) {
+                        Text("Alternativos cadastrados pelo instrutor", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        detalhe.alternativos.forEach { ItemAlternativo(it, prescrito = true) }
+                    }
+                    if (detalhe.sugestoes.isNotEmpty()) {
+                        Text("Sugestões do mesmo grupo muscular", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        detalhe.sugestoes.forEach { ItemAlternativo(it, prescrito = false) }
+                    }
+                    Text("A ficha não é alterada: converse com seu instrutor antes de trocar um exercício.",
+                        fontSize = 11.sp, color = TextoSecundario)
+                }
             }
         }
     }
-    aviso?.let { id -> AvisoPendente(stringResource(id)) { aviso = null } }
 }
 
+@Composable
+private fun ItemAlternativo(exercicio: Exercicio, prescrito: Boolean) {
+    CardGyema(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(exercicio.nome, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(exercicio.grupoMuscular, fontSize = 12.sp, color = TextoSecundario)
+            }
+            if (!prescrito) Text("Não prescrito", fontSize = 10.sp, color = TextoSecundario)
+        }
+    }
+}

@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -79,12 +80,15 @@ private fun MarcaGyema(mensagem: String, login: Boolean = false) {
 
 @Composable
 private fun BotaoAutenticacao(texto: String, onClick: () -> Unit, secundario: Boolean = false,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, habilitado: Boolean = true) {
     Button(onClick = onClick, modifier = modifier.fillMaxWidth().height(55.dp),
+        enabled = habilitado,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (secundario) CartaoAuth else LaranjaAuth,
-            contentColor = Color.White),
+            contentColor = Color.White,
+            disabledContainerColor = CartaoAuth,
+            disabledContentColor = TextoMutado),
         contentPadding = PaddingValues(horizontal = 12.dp)) {
         Text(texto, fontSize = 13.sp, textAlign = TextAlign.Center)
         if (!secundario) { Spacer(Modifier.width(12.dp)); Text("➜", fontSize = 18.sp) }
@@ -103,7 +107,8 @@ private fun VoltarAutenticacao(onVoltar: () -> Unit) {
 @Composable
 private fun CampoAutenticacao(valor: String, aoMudar: (String) -> Unit,
     dica: String, icone: Int, senha: Boolean = false, visivel: Boolean = false,
-    alternar: (() -> Unit)? = null, erro: String? = null) {
+    alternar: (() -> Unit)? = null, erro: String? = null, aoSairDoCampo: () -> Unit = {}) {
+    var teveFoco by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp)
             .background(Color(0xFF211C48), RoundedCornerShape(9.dp))
@@ -112,7 +117,10 @@ private fun CampoAutenticacao(valor: String, aoMudar: (String) -> Unit,
             Image(painterResource(icone), null, Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             BasicTextField(value = valor, onValueChange = aoMudar,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onFocusChanged { foco ->
+                    if (foco.isFocused) teveFoco = true
+                    else if (teveFoco) aoSairDoCampo()
+                },
                 textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
                 cursorBrush = SolidColor(TextoLaranja),
                 singleLine = true,
@@ -134,8 +142,7 @@ private fun CampoAutenticacao(valor: String, aoMudar: (String) -> Unit,
 }
 
 @Composable
-fun TelaBoasVindas(onEntrar: () -> Unit, onCadastrar: () -> Unit = {}) {
-    var aviso by remember { mutableStateOf(false) }
+fun TelaBoasVindas(onEntrar: () -> Unit, onCadastrar: () -> Unit = {}, onDocumento: (String) -> Unit = {}) {
     FundoAutenticacao {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 36.dp, vertical = 32.dp),
@@ -155,15 +162,15 @@ fun TelaBoasVindas(onEntrar: () -> Unit, onCadastrar: () -> Unit = {}) {
             BotaoAutenticacao(stringResource(R.string.model_register), onCadastrar, true)
             Spacer(Modifier.height(45.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf(R.string.model_terms, R.string.model_privacy, R.string.model_support).forEach { id ->
-                    TextButton(onClick = { aviso = true }, contentPadding = PaddingValues(0.dp)) {
+                listOf(R.string.model_terms to "termos", R.string.model_privacy to "privacidade",
+                    R.string.model_support to "suporte").forEach { (id, chave) ->
+                    TextButton(onClick = { onDocumento(chave) }, contentPadding = PaddingValues(0.dp)) {
                         Text(stringResource(id), fontSize = 10.sp, color = TextoLaranja)
                     }
                 }
             }
         }
     }
-    if (aviso) AvisoPendente(stringResource(R.string.auth_pending)) { aviso = false }
 }
 
 @Composable
@@ -174,6 +181,7 @@ private fun ConteudoLogin(
     funcionario: Boolean, onFuncionario: (Boolean) -> Unit,
     visivel: Boolean, onVisivel: () -> Unit,
     erroEmail: String?, erroSenha: String?,
+    onSairEmail: () -> Unit,
     onRecuperar: () -> Unit, onEntrar: () -> Unit, onCadastro: () -> Unit,
     onVoltar: () -> Unit
 ) {
@@ -193,7 +201,7 @@ private fun ConteudoLogin(
             color = TextoMutado, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Spacer(Modifier.height(7.dp))
         CampoAutenticacao(email, onEmail, stringResource(R.string.model_email_hint),
-            R.drawable.model_ic_email, erro = erroEmail)
+            R.drawable.model_ic_email, erro = erroEmail, aoSairDoCampo = onSairEmail)
         Row(Modifier.fillMaxWidth().height(45.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.model_password_label), color = TextoMutado,
                 fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -215,7 +223,9 @@ private fun ConteudoLogin(
             Text(stringResource(R.string.auth_employee), color = TextoMutado, fontSize = 11.sp)
         }
         Spacer(Modifier.height(10.dp))
-        BotaoAutenticacao(stringResource(R.string.model_login), onEntrar)
+        // RF02.4: só habilita com e-mail válido e senha preenchida
+        val podeEntrar = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() && senha.isNotBlank()
+        BotaoAutenticacao(stringResource(R.string.model_login), onEntrar, habilitado = podeEntrar)
         TextButton(onClick = onCadastro) {
             Text(stringResource(R.string.model_no_account), color = TextoLaranja, fontSize = 11.sp)
         }
@@ -245,13 +255,22 @@ fun TelaLogin(
     FundoAutenticacao {
         Box(Modifier.fillMaxSize()) {
             ConteudoLogin(
-                email, { email = it; erroEmail = null; erroGeral = null },
+                email, {
+                    email = it
+                    erroGeral = null
+                    erroEmail = null
+                },
                 senha, { senha = it; erroSenha = null; erroGeral = null },
                 lembrar, {
                     lembrar = it
                     if (!it) prefs.edit().remove("email").apply()
                 }, funcionario, { funcionario = it },
                 visivel, { visivel = !visivel }, erroEmail, erroSenha,
+                {
+                    // RF02.1: ao sair do campo, avisa se o formato do e-mail não é válido
+                    erroEmail = if (email.isNotBlank() && !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches())
+                        context.getString(R.string.auth_email_invalid) else null
+                },
                 onRecuperar, {
                     erroEmail = if (email.isBlank()) context.getString(R.string.auth_email_required) else null
                     erroSenha = if (senha.isBlank()) context.getString(R.string.auth_password_required) else null

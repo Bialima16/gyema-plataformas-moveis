@@ -1,5 +1,12 @@
 package br.com.gyema.ui.telas
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -35,7 +45,10 @@ fun TelaAcessibilidadeSuporte(
     traducaoLibrasAtiva: Boolean = false,
     onTraducaoLibrasChange: (Boolean) -> Unit = {}
 ) {
-    var librasAtiva by rememberSaveable { mutableStateOf(traducaoLibrasAtiva) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("gyema_acessibilidade", Context.MODE_PRIVATE) }
+    // a escolha fica salva no aparelho (RF29.2: pode desativar quando quiser)
+    var librasAtiva by rememberSaveable { mutableStateOf(prefs.getBoolean("libras", traducaoLibrasAtiva)) }
 
     Column(
         modifier = modifier
@@ -103,7 +116,7 @@ fun TelaAcessibilidadeSuporte(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Recurso disponível via integração com o AVA da Unifor",
+                            text = "Tradutor VLibras (Governo Federal). Precisa de internet.",
                             fontSize = 12.sp,
                             color = TextoSecundario,
                             lineHeight = 16.sp
@@ -114,6 +127,7 @@ fun TelaAcessibilidadeSuporte(
                         checked = librasAtiva,
                         onCheckedChange = { checked ->
                             librasAtiva = checked
+                            prefs.edit().putBoolean("libras", checked).apply()
                             onTraducaoLibrasChange(checked)
                         },
                         colors = SwitchDefaults.colors(
@@ -125,6 +139,7 @@ fun TelaAcessibilidadeSuporte(
                     )
                 }
             }
+            if (librasAtiva) PainelVLibras()
         }
 
         // suporte tecnico
@@ -204,5 +219,56 @@ private fun PreviewTelaAcessibilidadeSuporte() {
             onVoltarClick = {},
             onFalarSuporteClick = {}
         )
+    }
+}
+
+/**
+ * RF29.1: abre o tradutor VLibras (widget oficial do Governo Federal) numa página local
+ * com os textos de ajuda do app. RF29.4: sem internet, avisa sem travar o resto do app.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun PainelVLibras() {
+    var situacao by remember { mutableStateOf<Boolean?>(null) } // null = carregando
+    var tentativa by remember { mutableIntStateOf(0) }
+    // o widget do VLibras precisa de altura de tela inteira para mostrar o intérprete
+    val alturaTela = LocalConfiguration.current.screenHeightDp.dp
+    CardGyema(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (situacao) {
+                null -> Text("Carregando o VLibras...", fontSize = 12.sp, color = TextoSecundario)
+                false -> {
+                    Text("O VLibras está indisponível agora. Verifique a internet; o restante do app continua funcionando.",
+                        fontSize = 12.sp, color = Laranja)
+                    Text("Tentar novamente", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Laranja,
+                        modifier = Modifier.clickable { situacao = null; tentativa++ })
+                }
+                true -> Text("Toque no botão do VLibras e depois em um texto para traduzir.", fontSize = 12.sp, color = TextoSecundario)
+            }
+            key(tentativa) {
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(alturaTela - 140.dp).clip(RoundedCornerShape(12.dp)),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            setBackgroundColor(android.graphics.Color.parseColor("#131A3F"))
+                            addJavascriptInterface(object {
+                                @JavascriptInterface
+                                fun carregado(ok: Boolean) { post { situacao = ok } }
+                            }, "GyemaLibras")
+                            webViewClient = object : WebViewClient() {
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                    if (request.isForMainFrame || request.url.toString().contains("vlibras-plugin")) situacao = false
+                                }
+                            }
+                            loadUrl("file:///android_asset/libras/index.html")
+                        }
+                    },
+                    onRelease = { it.destroy() }
+                )
+            }
+        }
     }
 }

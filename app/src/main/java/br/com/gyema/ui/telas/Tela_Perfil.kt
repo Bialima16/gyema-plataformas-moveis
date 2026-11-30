@@ -72,7 +72,13 @@ private data class DadosPerfil(
 )
 
 @Composable
-fun TelaPerfil(onSair: () -> Unit = {}, onSuporte: () -> Unit = {}, onNotificacoes: () -> Unit = {}) {
+fun TelaPerfil(
+    onSair: () -> Unit = {},
+    onSuporte: () -> Unit = {},
+    onNotificacoes: () -> Unit = {},
+    onPrivacidade: () -> Unit = {}
+) {
+    var confirmarSaida by remember { mutableStateOf(false) }
     var abaSelecionada by remember { mutableIntStateOf(0) }
     var dados by remember { mutableStateOf<DadosPerfil?>(null) }
     var erro by remember { mutableStateOf<String?>(null) }
@@ -205,7 +211,8 @@ fun TelaPerfil(onSair: () -> Unit = {}, onSuporte: () -> Unit = {}, onNotificaco
                             .clickable {
                                 when (item.titulo) {
                                     "Editar perfil" -> if (dados != null) editando = true
-                                    "Sair da conta" -> onSair()
+                                    "Sair da conta" -> confirmarSaida = true
+                                    "Privacidade e segurança" -> onPrivacidade()
                                     "Ajuda e suporte", "Acessibilidade" -> onSuporte()
                                     "Notificações" -> onNotificacoes()
                                 }
@@ -222,6 +229,24 @@ fun TelaPerfil(onSair: () -> Unit = {}, onSuporte: () -> Unit = {}, onNotificaco
                 }
             }
         }
+    }
+
+    // RF10.7: pede confirmação antes de encerrar a sessão
+    if (confirmarSaida) {
+        AlertDialog(
+            onDismissRequest = { confirmarSaida = false },
+            containerColor = Superficie,
+            title = { Text("Sair da conta?", fontWeight = FontWeight.Bold) },
+            text = { Text("Você vai precisar entrar de novo para usar o app.", fontSize = 13.sp, color = TextoSecundario) },
+            confirmButton = {
+                TextButton(onClick = { confirmarSaida = false; onSair() }) {
+                    Text("Sair", color = Laranja, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarSaida = false }) { Text("Cancelar", color = TextoSecundario) }
+            }
+        )
     }
 }
 

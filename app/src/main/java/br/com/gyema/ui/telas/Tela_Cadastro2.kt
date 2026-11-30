@@ -51,7 +51,8 @@ fun TelaCadastroPasso2(
     dataNascimentoInicial: String = "",
     generoInicial: String = "",
     pesoInicial: String = "",
-    alturaInicial: String = ""
+    alturaInicial: String = "",
+    onDocumento: (String) -> Unit = {}
 ) {
     var cpf by remember(cpfInicial) { mutableStateOf(cpfInicial) }
     var matricula by remember(matriculaInicial) { mutableStateOf(matriculaInicial) }
@@ -386,7 +387,8 @@ fun TelaCadastroPasso2(
                 text = "Termos de uso",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Laranja
+                color = Laranja,
+                modifier = Modifier.clickable { onDocumento("termos") }
             )
             Text(
                 text = "•",
@@ -397,7 +399,8 @@ fun TelaCadastroPasso2(
                 text = "Privacidade",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Laranja
+                color = Laranja,
+                modifier = Modifier.clickable { onDocumento("privacidade") }
             )
             Text(
                 text = "•",
@@ -408,7 +411,8 @@ fun TelaCadastroPasso2(
                 text = "Suporte TI",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Laranja
+                color = Laranja,
+                modifier = Modifier.clickable { onDocumento("suporte") }
             )
         }
     }
