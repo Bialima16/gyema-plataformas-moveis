@@ -46,6 +46,8 @@ import br.com.gyema.ui.components.iniciais
 import br.com.gyema.ui.components.numeroBr
 import br.com.gyema.ui.components.contagem
 import br.com.gyema.ui.tema.*
+import br.com.gyema.data.NotificacaoAluno
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDate
@@ -79,6 +81,9 @@ fun TelaPerfil(
     onPrivacidade: () -> Unit = {}
 ) {
     var confirmarSaida by remember { mutableStateOf(false) }
+    // "Notificações" abre o mesmo pop-up do sino do Início
+    var avisos by remember { mutableStateOf<List<NotificacaoAluno>?>(null) }
+    val escopoAvisos = rememberCoroutineScope()
     var abaSelecionada by remember { mutableIntStateOf(0) }
     var dados by remember { mutableStateOf<DadosPerfil?>(null) }
     var erro by remember { mutableStateOf<String?>(null) }
@@ -214,7 +219,9 @@ fun TelaPerfil(
                                     "Sair da conta" -> confirmarSaida = true
                                     "Privacidade e segurança" -> onPrivacidade()
                                     "Ajuda e suporte", "Acessibilidade" -> onSuporte()
-                                    "Notificações" -> onNotificacoes()
+                                    "Notificações" -> escopoAvisos.launch {
+                                        avisos = tentar { RepositorioAluno.minhasNotificacoes() }.getOrDefault(emptyList())
+                                    }
                                 }
                             }
                             .padding(horizontal = 16.dp, vertical = 15.dp),
@@ -230,6 +237,8 @@ fun TelaPerfil(
             }
         }
     }
+
+    avisos?.let { lista -> DialogoAvisos(lista) { avisos = null } }
 
     // RF10.7: pede confirmação antes de encerrar a sessão
     if (confirmarSaida) {

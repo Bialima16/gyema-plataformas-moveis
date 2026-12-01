@@ -198,8 +198,9 @@ private fun salvarUltimaAbertura(contexto: Context, momento: Instant) {
         .edit().putString(chaveAbertura(), momento.toString()).apply()
 }
 
+/** Pop-up com a lista de notificações (usado no Início e no Perfil). */
 @Composable
-private fun DialogoAvisos(avisos: List<NotificacaoAluno>, onFechar: () -> Unit) {
+fun DialogoAvisos(avisos: List<NotificacaoAluno>, onFechar: () -> Unit) {
     AlertDialog(
         onDismissRequest = onFechar,
         containerColor = Superficie,

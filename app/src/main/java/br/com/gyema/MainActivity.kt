@@ -408,7 +408,6 @@ fun GyemaApp() {
                         }
                     },
                     onSuporte = { nav.navigate(Tela.AcessibilidadeSuporte.rota) },
-                    onNotificacoes = { nav.navigate(Tela.Comunidade.rota) },
                     onPrivacidade = { nav.navigate(Tela.Termos.criar("privacidade")) }
                 )
             }
